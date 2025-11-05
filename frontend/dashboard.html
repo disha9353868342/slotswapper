@@ -1,0 +1,143 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Dashboard — SlotSwapper</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h2>My Events</h2>
+      <div class="nav">
+        <a href="marketplace.html">Marketplace</a>
+        <a href="requests.html">Requests</a>
+        <a href="#" id="logoutBtn">Logout</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Create Event</h3>
+      <form id="createForm">
+        <div class="form-row">
+          <div style="flex:1"><label>Title</label><input id="title" type="text" required></div>
+        </div>
+        <div class="form-row">
+          <div style="flex:1"><label>Start</label><input id="start" type="datetime-local" required></div>
+          <div style="flex:1"><label>End</label><input id="end" type="datetime-local" required></div>
+        </div>
+        <div style="margin-top:8px"><button type="submit">Create Event</button></div>
+      </form>
+    </div>
+
+    <div id="eventsList" class="grid"></div>
+
+    <div class="footer">Events shown are from your account (must be logged in).</div>
+  </div>
+
+  <script>
+    const api = "http://localhost:5000/api";
+    const token = localStorage.getItem("token");
+    if (!token) location.href = "login.html";
+
+    const authHeaders = { "Authorization": "Bearer " + token, "Content-Type": "application/json" };
+    const eventsList = document.getElementById("eventsList");
+    const createForm = document.getElementById("createForm");
+    const logoutBtn = document.getElementById("logoutBtn");
+
+    logoutBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      localStorage.removeItem("token");
+      location.href = "login.html";
+    });
+
+    async function fetchEvents(){
+      try {
+        const res = await fetch(api + "/events", { headers: authHeaders });
+        const data = await res.json();
+        eventsList.innerHTML = "";
+        if (!Array.isArray(data)) {
+          eventsList.innerHTML = '<div class="card">Could not load events.</div>'; return;
+        }
+        if (data.length===0) eventsList.innerHTML = '<div class="card">No events yet.</div>';
+
+        data.forEach(ev => {
+          const el = document.createElement("div");
+          el.className = "card event";
+          el.innerHTML = `
+            <strong>${ev.title}</strong>
+            <div class="meta">${new Date(ev.startTime).toLocaleString()} — ${new Date(ev.endTime).toLocaleString()}</div>
+            <div class="meta">Status: ${ev.status}</div>
+            <div class="actions">
+              <button class="small-btn" data-id="${ev.id}" data-action="toggle">${ev.status === "SWAPPABLE" ? "Unmake Swappable" : "Make Swappable"}</button>
+              <button class="small-btn" data-id="${ev.id}" data-action="delete">Delete</button>
+            </div>
+          `;
+          eventsList.appendChild(el);
+        });
+      } catch(err){
+        eventsList.innerHTML = '<div class="card">Error loading events.</div>';
+      }
+    }
+
+    createForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const payload = {
+        title: document.getElementById("title").value,
+        startTime: document.getElementById("start").value,
+        endTime: document.getElementById("end").value
+      };
+      try {
+        const res = await fetch(api + "/events", {
+          method: "POST",
+          headers: authHeaders,
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error("Create failed");
+        await fetchEvents();
+        createForm.reset();
+      } catch (err){
+        alert("Create event failed: " + err.message);
+      }
+    });
+
+    eventsList.addEventListener("click", async (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const id = btn.dataset.id;
+      const action = btn.dataset.action;
+      if (action === "toggle") {
+        // fetch event to check status then toggle
+        try {
+          // get current event (simpler: call update with status)
+          // naive toggle: set to SWAPPABLE if BUSY else BUSY
+          // fetch event list to find status
+          const current = Array.from(document.querySelectorAll(".card.event"))
+            .find(c => c.querySelector('button[data-id="'+id+'"]'));
+          // perform a simple toggle by guessing current label
+          const willMake = btn.textContent.includes("Make Swappable");
+          const newStatus = willMake ? "SWAPPABLE" : "BUSY";
+          const res = await fetch(api + "/events/" + id, {
+            method: "PUT",
+            headers: authHeaders,
+            body: JSON.stringify({ status: newStatus })
+          });
+          if (!res.ok) throw new Error("Update failed");
+          fetchEvents();
+        } catch (err) { alert(err.message) }
+      }
+      if (action === "delete") {
+        if (!confirm("Delete this event?")) return;
+        try {
+          const res = await fetch(api + "/events/" + id, { method: "DELETE", headers: authHeaders });
+          if (!res.ok) throw new Error("Delete failed");
+          fetchEvents();
+        } catch (err) { alert(err.message) }
+      }
+    });
+
+    // initial load
+    fetchEvents();
+  </script>
+</body>
+</html>
